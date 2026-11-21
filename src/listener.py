@@ -15,6 +15,7 @@ class HotkeyListener:
         self._on_trigger = on_trigger
         self._hotkey_held = False
         self._listener: Optional[keyboard.Listener] = None
+        self._capture_callback: Optional[Callable[[object],None]] = None
 
     @property
     def is_running(self) -> bool:
@@ -52,7 +53,14 @@ class HotkeyListener:
         return False
 
     def _on_press(self, key) -> None:
-        """Triggers callback once when configured hotkey is pressed"""
+        """Captures a new hotkey if in capture mode, otherwise, triggers on match"""
+        if self._capture_callback is not None:
+            callback = self._capture_callback
+            self._capture_callback = None
+            self._hotkey_held = True
+            callback(key)
+            return
+
         if self._keys_match(key) and not self._hotkey_held:
             self._hotkey_held = True
             self._on_trigger()
@@ -61,3 +69,7 @@ class HotkeyListener:
         """Resets the hold gaurd when the configured hotkey is released."""
         if self._keys_match(key):
             self._hotkey_held = False
+
+    def capture_next_key(self, callback: Callable[[object], None]) -> None:
+        """Captures the next key press and passes the exact pynput key"""
+        self._capture_callback = callback

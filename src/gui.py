@@ -19,6 +19,24 @@ class AutoClickerGUI:
         "Middle": Button.unknown,
     }
 
+    NUMPAD_VK_NAMES = {
+        96: "NUMPAD 0",
+        97: "NUMPAD 1",
+        98: "NUMPAD 2",
+        99: "NUMPAD 3",
+        100: "NUMPAD 4",
+        101: "NUMPAD 5",
+        102: "NUMPAD 6",
+        103: "NUMPAD 7",
+        104: "NUMPAD 8",
+        105: "NUMPAD 9",
+        106: "NUMPAD *",
+        107: "NUMPAD +",
+        109: "NUMPAD -",
+        110: "NUMPAD .",
+        111: "NUMPAD /",
+    }
+
     def __init__(
             self,
             root: tk.Tk,
@@ -114,15 +132,23 @@ class AutoClickerGUI:
                 break
         self.hotkey_var.set(self._format_hotkey(self.config.hotkey))
 
-    @staticmethod
-    def _format_hotkey(key) -> str:
+    @classmethod
+    def _format_hotkey(cls, key) -> str:
         """Converts a pynput key object into a readable string"""
         if isinstance(key, keyboard.Key):
             return key.name.upper()
-        if getattr(key, "vk", None) == 97: #TODO: Fix This section to include all numpad keys
-            return "NUMPAD 1"
-        if getattr(key, 'char', None):
-            return key.char.upper()
+
+        vk = getattr(key, "vk", None)
+        if vk in cls.NUMPAD_VK_NAMES:
+            return cls.NUMPAD_VK_NAMES[vk]
+
+        char = getattr(key, "char", None)
+        if char:
+            return char.upper()
+
+        if vk is not None:
+            return f"KEY ({vk})"
+
         return str(key)
 
     def _apply_settings(self) -> bool:
@@ -151,39 +177,32 @@ class AutoClickerGUI:
         self.engine.toggle()
 
     def _start_hotkey_capture(self) -> None:
-        """Temporarily binds the next key press in the window as new hotkey"""
+        """Asks background pynput listener to capture the next key press"""
         if self.engine.is_running:
             messagebox.showwarning(
                 "Engine Running", "Stop the Auto-Clicker before changing the hotkey"
             )
             return
 
-        self._capturing_hotkey = True
-        self.hotkey_var.set("Press Any Key...")
-        self.root.bind("<KeyPress>", self._on_key_captured)
+        self.hotkey_var.set("Press any key...")
+        self.listener.capture_next_key(self._on_pynput_key_captured)
 
-    def _on_key_captured(self, event: tk.Event) -> None:
-        """Captures a tkinter key event, and converts into pynput hotkey"""
-        if not self._capturing_hotkey:
-            return
+    def _on_pynupt_key_captured(self, key) -> None:
+        """Schedules hotkey update safely on the main tkinter thread."""
+        self.root.after(0, self._apply_captured_hotkey, key)
 
-        self._capturing_hotkey = False
-        self.root.unbind("<KeyPress>")
-
-        # Map Special Keys (F1-F12, etc.) or Standard Characters to Pynput
-        keysym = event.keysym.lower()
-        if hasattr(keyboard.Key, keysym):
-            new_key = getattr(keyboard.Key, keysym)
-        elif event.keycode == 97 and keysym in ("kp_1","end","1"):
-            new_key = keyboard.KeyCode.from_char(event.char.lower())
-        else:
+    def _apply_captured_hotkey(self, key) -> None:
+        """Saves the exact captured pynput key to config and updates UI labels."""
+        try:
+            self.config.hotkey = key
+            label = self._format_hotkey(key)
+            self.hotkey_var.set(label)
+            self.toggle_btn.config(
+                text=f"{'Stop' if self.engine.is_running else 'Start'} ({label})"
+            )
+        except ValueError as exc:
+            messagebox.showerror("Invalid Hotkey", str(exc))
             self._sync_ui_from_config()
-            return
-
-        self.config.hotkey = new_key
-        label = self._format_hotkey(new_key)
-        self.hotkey_var(label)
-        self.toggle_btn.config(text=f"{'Stop' if self.engine.is_running else 'Start'} ({label})")
 
     def update_status(self, running: bool) -> None:
         """Thread-safe callback invoked by engine when state changes"""
